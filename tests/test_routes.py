@@ -441,3 +441,86 @@ def test_session_view_shows_archive_badge(client, sample_jsonl, monkeypatch):
     with patch("claudio.app.is_archive_only", return_value=True):
         resp = client.get("/session/aaaabbbb-0000-0000-0000-000000000001")
     assert b"badge-archive" in resp.data
+
+
+# ---------------------------------------------------------------------------
+# /search route (full-text search inside chats)
+# ---------------------------------------------------------------------------
+
+
+def _search_session(sid, messages, **extra):
+    s = {
+        "session_id": sid,
+        "project_slug": "-Users-test-myproject",
+        "cwd": "/Users/test/myproject",
+        "messages": [{"role": r, "text": t} for r, t in messages],
+        "message_count": len(messages),
+        "compact_title": None,
+        "ai_title": None,
+    }
+    s.update(extra)
+    return s
+
+
+def test_search_no_query_shows_prompt(client):
+    resp = client.get("/search")
+    assert resp.status_code == 200
+    assert b"Enter a search term" in resp.data
+
+
+def test_search_returns_matches_with_highlight_and_count(client):
+    session = _search_session(
+        "aaaabbbb-0000-0000-0000-000000000001",
+        [("user", "fix the login bug"), ("assistant", "login patched")],
+    )
+    with patch("claudio.app.load_all_sessions", return_value=([session], [])):
+        resp = client.get("/search?q=login")
+    assert resp.status_code == 200
+    html = resp.data.decode()
+    assert "<mark>login</mark>" in html
+    assert "2 hits" in html  # two occurrences across the session
+
+
+def test_search_too_short_query_skips_scan(client):
+    # A 1-2 char query must short-circuit before load_all_sessions runs.
+    with patch("claudio.app.load_all_sessions") as loader:
+        resp = client.get("/search?q=ab")
+    assert resp.status_code == 200
+    assert b"at least 3 characters" in resp.data
+    loader.assert_not_called()
+
+
+def test_search_three_char_query_is_searched(client):
+    session = _search_session("aaaabbbb-0000-0000-0000-000000000004", [("user", "cat nap")])
+    with patch("claudio.app.load_all_sessions", return_value=([session], [])):
+        resp = client.get("/search?q=cat")
+    assert resp.status_code == 200
+    assert b"<mark>cat</mark>" in resp.data
+    assert b"at least 3 characters" not in resp.data
+
+
+def test_search_no_match_shows_empty_message(client):
+    session = _search_session("aaaabbbb-0000-0000-0000-000000000002", [("user", "hello world")])
+    with patch("claudio.app.load_all_sessions", return_value=([session], [])):
+        resp = client.get("/search?q=nonexistentterm")
+    assert resp.status_code == 200
+    assert b"No chats matched" in resp.data
+
+
+def test_search_escapes_html_in_snippet(client):
+    # A transcript containing markup must render escaped, never as live HTML.
+    session = _search_session(
+        "aaaabbbb-0000-0000-0000-000000000003",
+        [("user", "say <script>alert(1)</script> now")],
+    )
+    with patch("claudio.app.load_all_sessions", return_value=([session], [])):
+        resp = client.get("/search?q=alert")
+    html = resp.data.decode()
+    assert "&lt;script&gt;" in html  # the payload is escaped in the snippet
+    assert "<script>alert" not in html  # and never injected raw
+
+
+def test_index_search_box_posts_to_search(client):
+    with patch("claudio.app.load_all_sessions", return_value=([], [])):
+        resp = client.get("/")
+    assert b'action="/search"' in resp.data

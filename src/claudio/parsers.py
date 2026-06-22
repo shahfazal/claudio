@@ -400,6 +400,106 @@ def load_all_sessions() -> tuple[list, list]:
 
 
 # ---------------------------------------------------------------------------
+# Full-text search
+# ---------------------------------------------------------------------------
+
+_SNIPPET_RADIUS = 80
+_SEARCH_WS_RE = re.compile(r"\s+")
+
+
+def _highlight_parts(window: str, query: str) -> list[dict]:
+    """Split a snippet window into alternating non-match / match segments.
+
+    Matching is case-insensitive, but each matched segment keeps the original
+    casing from ``window`` (not from ``query``). Returns a list of
+    {"text", "hit"} dicts so the template can wrap hits in <mark> under Jinja
+    autoescaping. No raw HTML is built here, so the result is XSS-safe.
+    """
+    qlen = len(query)
+    if qlen == 0:
+        # A zero-length needle never advances i; guard against an infinite loop
+        # for any future direct caller (the snippet path already filters this).
+        return [{"text": window, "hit": False}] if window else []
+    parts: list[dict] = []
+    low = window.lower()
+    q = query.lower()
+    i = 0
+    while True:
+        j = low.find(q, i)
+        if j == -1:
+            if i < len(window):
+                parts.append({"text": window[i:], "hit": False})
+            break
+        if j > i:
+            parts.append({"text": window[i:j], "hit": False})
+        parts.append({"text": window[j : j + qlen], "hit": True})
+        i = j + qlen
+    return parts
+
+
+def _make_snippet(text: str, query: str, radius: int = _SNIPPET_RADIUS) -> dict | None:
+    """Build a highlighted snippet around the first occurrence of query in text.
+
+    Returns {"prefix", "parts", "suffix"} or None if the query is absent.
+    ``prefix``/``suffix`` are "…" when the window is clipped at that end.
+    Whitespace inside the window is collapsed to single spaces for display.
+    """
+    idx = text.lower().find(query.lower())
+    if idx == -1:
+        return None
+    start = max(0, idx - radius)
+    end = min(len(text), idx + len(query) + radius)
+    window = _SEARCH_WS_RE.sub(" ", text[start:end]).strip()
+    return {
+        "prefix": "…" if start > 0 else "",
+        "parts": _highlight_parts(window, query),
+        "suffix": "…" if end < len(text) else "",
+    }
+
+
+def search_sessions(query: str, sessions: list) -> list:
+    """Return sessions whose message text contains query (case-insensitive).
+
+    Each result is {"session", "match_count", "snippet", "snippet_role"}, where
+    snippet is taken from the first matching message. Results are sorted by
+    match count descending; the input order (newest-first) breaks ties, since
+    the sort is stable. Only conversation text is searched, not tool-call
+    payloads or titles. A blank query returns no results.
+    """
+    query = query.strip()
+    if not query:
+        return []
+    q = query.lower()
+    results = []
+    for s in sessions:
+        match_count = 0
+        snippet = None
+        snippet_role = None
+        for m in s.get("messages", []):
+            text = m.get("text") or ""
+            if not text:
+                continue
+            count = text.lower().count(q)
+            if not count:
+                continue
+            match_count += count
+            if snippet is None:
+                snippet = _make_snippet(text, query)
+                snippet_role = m.get("role")
+        if match_count:
+            results.append(
+                {
+                    "session": s,
+                    "match_count": match_count,
+                    "snippet": snippet,
+                    "snippet_role": snippet_role,
+                }
+            )
+    results.sort(key=lambda r: r["match_count"], reverse=True)
+    return results
+
+
+# ---------------------------------------------------------------------------
 # History
 # ---------------------------------------------------------------------------
 
