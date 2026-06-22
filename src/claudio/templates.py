@@ -207,9 +207,20 @@ BASE = """<!doctype html>
   .nav-brand { font-weight: 700; font-size: 16px; color: var(--accent); letter-spacing: 0.5px; text-decoration: none; }
   .nav-brand span { color: var(--muted); font-weight: 400; }
   .nav-brand:hover { text-decoration: none; }
-  .search-wrap { flex: 1; max-width: 400px; }
+  .search-wrap { flex: 1; max-width: 540px; }
   .search-wrap input { width: 100%; background: var(--surface2); border: 1px solid var(--border); border-radius: 6px; padding: 6px 12px; color: var(--text); font-size: 13px; outline: none; transition: border-color 0.15s; }
   .search-wrap input:focus { border-color: var(--accent); }
+
+  /* ── Search results page ────────────────────────────────────── */
+  .search-summary { font-size: 13px; color: var(--muted); margin-bottom: 16px; }
+  .search-empty { font-size: 14px; color: var(--muted); margin-top: 48px; text-align: center; }
+  .search-results { display: flex; flex-direction: column; gap: 8px; }
+  .search-result { display: flex; flex-direction: column; gap: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 12px 16px; }
+  .search-result:hover { border-color: var(--accent); }
+  .search-result-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .search-result-proj { font-size: 11px; color: var(--muted); font-family: monospace; }
+  .search-snippet { font-size: 12px; color: var(--text); line-height: 1.65; word-break: break-word; }
+  .snippet-role { font-size: 10px; text-transform: uppercase; letter-spacing: 0.5px; padding: 1px 5px; border-radius: 3px; margin-right: 6px; }
   .nav-spacer { flex: 1; }
 
   /* Theme toggle + GitHub icon */
@@ -566,9 +577,9 @@ document.addEventListener('click', e => {
 INDEX_TMPL = """\
 {% extends "base.html" %}
 {% block nav_extra %}
-<div class="search-wrap">
-  <input type="text" id="search" placeholder="Search sessions…" autofocus>
-</div>
+<form class="search-wrap" action="{{ url_for('search') }}" method="get" role="search">
+  <input type="text" id="search" name="q" placeholder="Filter titles · ↵ to search inside chats" autocomplete="off" autofocus>
+</form>
 <span id="stats" style="font-size:12px;color:var(--muted)">{{ total }} sessions · {{ n_projects }} projects</span>
 {% endblock %}
 
@@ -676,6 +687,46 @@ search.addEventListener('input', () => {
   }
 });
 </script>
+{% endblock %}
+"""
+
+SEARCH_TMPL = """\
+{% extends "base.html" %}
+{% block title %}Search{% if query %}: {{ query }}{% endif %} - claudio{% endblock %}
+{% block nav_extra %}
+<form class="search-wrap" action="{{ url_for('search') }}" method="get" role="search">
+  <input type="text" id="search" name="q" value="{{ query }}" placeholder="Search inside chats…" autocomplete="off" autofocus>
+</form>
+{% if query and not too_short %}<span style="font-size:12px;color:var(--muted)">{{ result_count }} result{{ 's' if result_count != 1 }}</span>{% endif %}
+{% endblock %}
+
+{% block body %}
+<div class="container">
+  {% if not query %}
+    <p class="search-empty">Enter a search term to look inside every stored chat.</p>
+  {% elif too_short %}
+    <p class="search-empty">Type at least {{ min_len }} characters to search inside chats.</p>
+  {% elif not results %}
+    <p class="search-empty">No chats matched “{{ query }}”.</p>
+  {% else %}
+    <p class="search-summary">{{ result_count }} chat{{ 's' if result_count != 1 }} matched “{{ query }}” · searched {{ total_searched }} session{{ 's' if total_searched != 1 }}</p>
+    <div class="search-results">
+      {% for r in results %}
+      {% set s = r.session %}
+      <a class="search-result" href="{{ url_for('session_view', session_id=s.session_id) }}">
+        <div class="search-result-head">
+          <span class="session-title">{{ s.title }}</span>
+          <span class="badge-msgs">{{ r.match_count }} hit{{ 's' if r.match_count != 1 }}</span>
+        </div>
+        <div class="search-result-proj">{{ project_display(s.project_slug, s.cwd) }}</div>
+        {% if r.snippet %}
+        <div class="search-snippet">{% if r.snippet_role %}<span class="snippet-role role-{{ r.snippet_role }}">{{ r.snippet_role }}</span>{% endif %}{{ r.snippet.prefix }}{% for p in r.snippet.parts %}{% if p.hit %}<mark>{{ p.text }}</mark>{% else %}{{ p.text }}{% endif %}{% endfor %}{{ r.snippet.suffix }}</div>
+        {% endif %}
+      </a>
+      {% endfor %}
+    </div>
+  {% endif %}
+</div>
 {% endblock %}
 """
 

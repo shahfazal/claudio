@@ -25,6 +25,8 @@ from claudio.parsers import (
     load_project_memory,
     load_todos,
     parse_session,
+    project_display,
+    search_sessions,
     session_title,
     sessions_root,
     strip_home,
@@ -36,6 +38,7 @@ from claudio.templates import (
     HEALTH_TMPL,
     INDEX_TMPL,
     MEMORY_TMPL,
+    SEARCH_TMPL,
     SESSION_TMPL,
     STATS_TMPL,
     archive_icon,
@@ -59,6 +62,7 @@ _dict_loader = DictLoader(
         "memory.html": MEMORY_TMPL,
         "health.html": HEALTH_TMPL,
         "stats.html": STATS_TMPL,
+        "search.html": SEARCH_TMPL,
     }
 )
 _loaders = [ldr for ldr in [_dict_loader, app.jinja_env.loader] if ldr is not None]
@@ -76,6 +80,7 @@ app.jinja_env.globals.update(
     fmt_cost=fmt_cost,
     fmt_bytes=fmt_bytes,
     strip_home=strip_home,
+    project_display=project_display,
     brain_icon=brain_icon,
     archive_icon=archive_icon,
     pie_icon=pie_icon,
@@ -145,6 +150,36 @@ def index():
         total=len(sessions),
         n_projects=len(groups),
         failures=failures,
+    )
+
+
+_SEARCH_MIN_LEN = 3
+_SEARCH_MAX_LEN = 200
+
+
+@app.route("/search")
+def search():
+    # Bound the needle length; a single huge query term buys nothing useful.
+    query = request.args.get("q", "").strip()[:_SEARCH_MAX_LEN]
+    results = []
+    total_searched = 0
+    # Below the minimum, a substring match floods every session; skip the scan
+    # entirely rather than load and walk the corpus for a 1-2 char query.
+    too_short = 0 < len(query) < _SEARCH_MIN_LEN
+    if len(query) >= _SEARCH_MIN_LEN:
+        sessions, _failures = load_all_sessions()
+        for s in sessions:
+            s["title"] = session_title(s)
+        total_searched = len(sessions)
+        results = search_sessions(query, sessions)
+    return render_template(
+        "search.html",
+        query=query,
+        results=results,
+        result_count=len(results),
+        total_searched=total_searched,
+        too_short=too_short,
+        min_len=_SEARCH_MIN_LEN,
     )
 
 

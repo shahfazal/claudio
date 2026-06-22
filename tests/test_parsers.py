@@ -882,3 +882,86 @@ def test_load_all_sessions_flags_archive_only(tmp_path, monkeypatch):
 
     sessions, _ = pm.load_all_sessions()
     assert sessions[0]["archive_only"] is True
+
+
+# ---------------------------------------------------------------------------
+# search_sessions
+# ---------------------------------------------------------------------------
+
+
+def _mk_session(sid, messages):
+    return {
+        "session_id": sid,
+        "project_slug": "-Users-test-proj",
+        "cwd": "/Users/test/proj",
+        "messages": [{"role": role, "text": text} for role, text in messages],
+    }
+
+
+def test_search_sessions_matches_and_counts():
+    from claudio.parsers import search_sessions
+
+    sessions = [
+        _mk_session("s1", [("user", "fix the LOGIN bug"), ("assistant", "login fixed")]),
+        _mk_session("s2", [("user", "unrelated topic")]),
+    ]
+    results = search_sessions("login", sessions)
+
+    assert len(results) == 1
+    assert results[0]["session"]["session_id"] == "s1"
+    assert results[0]["match_count"] == 2  # case-insensitive, both messages
+    assert results[0]["snippet_role"] == "user"  # first matching message
+
+
+def test_search_sessions_blank_query_returns_nothing():
+    from claudio.parsers import search_sessions
+
+    sessions = [_mk_session("s1", [("user", "anything")])]
+    assert search_sessions("   ", sessions) == []
+
+
+def test_search_sessions_no_match_returns_nothing():
+    from claudio.parsers import search_sessions
+
+    sessions = [_mk_session("s1", [("user", "hello world")])]
+    assert search_sessions("zzz", sessions) == []
+
+
+def test_search_sessions_sorted_by_match_count():
+    from claudio.parsers import search_sessions
+
+    sessions = [
+        _mk_session("few", [("user", "cat")]),
+        _mk_session("many", [("user", "cat cat cat")]),
+    ]
+    results = search_sessions("cat", sessions)
+    assert [r["session"]["session_id"] for r in results] == ["many", "few"]
+    assert [r["match_count"] for r in results] == [3, 1]
+
+
+def test_search_snippet_preserves_original_casing_in_hit():
+    from claudio.parsers import _make_snippet
+
+    snippet = _make_snippet("The LOGIN screen", "login")
+    hits = [p["text"] for p in snippet["parts"] if p["hit"]]
+    assert hits == ["LOGIN"]  # matched on lowercase, displays original case
+
+
+def test_search_snippet_clips_with_ellipses():
+    from claudio.parsers import _make_snippet
+
+    text = "x" * 200 + " needle " + "y" * 200
+    snippet = _make_snippet(text, "needle")
+    assert snippet["prefix"] == "…"
+    assert snippet["suffix"] == "…"
+    # The matched term survives the window and is the only highlighted part
+    assert [p["text"] for p in snippet["parts"] if p["hit"]] == ["needle"]
+
+
+def test_highlight_parts_empty_query_does_not_loop():
+    from claudio.parsers import _highlight_parts
+
+    # A zero-length needle must terminate, returning the window as a single
+    # non-hit segment rather than spinning forever.
+    assert _highlight_parts("some text", "") == [{"text": "some text", "hit": False}]
+    assert _highlight_parts("", "") == []
