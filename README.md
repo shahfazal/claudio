@@ -145,7 +145,7 @@ Claudio reads **undocumented local files** created by Claude Code:
 
 **This is fragile by design.** These files, their locations, and their schemas are not a public API. If Anthropic changes where or how sessions are stored, Claudio will break.
 
-### What v0.4 does about it
+### What Claudio does about it
 
 | Feature              | What it does                                                                                                     |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------- |
@@ -165,6 +165,7 @@ This is a **hobby project**, not production software. Enjoy it while it works.
 
 | Version | Commit  | Feature                                                       |
 | ------- | ------- | ------------------------------------------------------------- |
+| v0.8.0  | ---     | Full-text search across stored chat transcripts                |
 | v0.7.0  | ---     | Durable session store: live→store mirror, archive-backed stats & memory, calibrated retention detector |
 | v0.6.1  | ---     | Retention-sweep detector (detection-only; durable archival lands next minor) |
 | v0.6.0  | d5e750f | Driver.js help tour; package version read at runtime          |
