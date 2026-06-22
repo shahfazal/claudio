@@ -552,7 +552,7 @@ document.addEventListener('click', e => {
   overlay.id = 'first-launch-modal';
   overlay.innerHTML = `
     <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="modal-title">
-      <h2 id="modal-title">Welcome to Claudio v0.4</h2>
+      <h2 id="modal-title">Welcome to Claudio v0.8</h2>
       <p>Claudio reads local Claude Code session files from <code style="font-size:12px;background:var(--surface2);padding:1px 5px;border-radius:3px">~/.claude/</code>. This is fragile, it may break if Claude Code updates its file format.</p>
       <ul class="modal-checklist">
         <li>Health check runs on every page load</li>
